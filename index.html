@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZioZio Finger Patcher</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #0d0d0d; color: #fff; padding: 20px; display: flex; justify-content: center; }
+        .container { background: #1a1a1a; padding: 25px; border-radius: 12px; box-shadow: 0 0 20px rgba(0, 255, 128, 0.1); width: 100%; max-width: 500px; border: 1px solid #333; }
+        h1 { text-align: center; color: #00ff80; text-transform: uppercase; font-size: 20px; }
+        .form-group { margin-bottom: 15px; background: #111; padding: 15px; border-radius: 8px; border: 1px solid #222;}
+        label { display: block; margin-bottom: 8px; color: #aaa; font-size: 14px; }
+        input[type="file"] { width: 100%; color: #fff; margin-bottom: 10px; }
+        button { width: 100%; padding: 15px; background: #00ff80; color: #000; border: none; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+        button:hover { background: #00cc66; }
+        button:disabled { background: #555; color: #888; cursor: not-allowed; }
+        .log-box { background: #000; border: 1px solid #333; padding: 15px; height: 150px; overflow-y: auto; margin-top: 20px; font-family: monospace; font-size: 12px; color: #00ff80; border-radius: 6px; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Finger Data Patcher</h1>
+    
+    <div class="form-group">
+        <label>1. Upload File Mẫu (Chứa Finger chuẩn)</label>
+        <input type="file" id="fileSample">
+    </div>
+
+    <div class="form-group">
+        <label>2. Upload File Gốc (Cần được patch)</label>
+        <input type="file" id="fileTarget">
+    </div>
+
+    <button id="btnPatch" onclick="processFiles()" disabled>⚡ TIẾN HÀNH PATCH ⚡</button>
+
+    <div class="log-box" id="log">> Vui lòng chọn đủ 2 file...</div>
+</div>
+
+<script>
+    const fileSample = document.getElementById('fileSample');
+    const fileTarget = document.getElementById('fileTarget');
+    const btnPatch = document.getElementById('btnPatch');
+    const logBox = document.getElementById('log');
+
+    let sampleFile = null;
+    let targetFile = null;
+
+    function log(msg) {
+        logBox.innerHTML += `\n> ${msg}`;
+        logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    function checkReady() {
+        if (sampleFile && targetFile) {
+            btnPatch.disabled = false;
+        }
+    }
+
+    fileSample.addEventListener('change', (e) => {
+        sampleFile = e.target.files[0];
+        if(sampleFile) log(`Đã chọn File Mẫu: ${sampleFile.name} (${sampleFile.size} bytes)`);
+        checkReady();
+    });
+
+    fileTarget.addEventListener('change', (e) => {
+        targetFile = e.target.files[0];
+        if(targetFile) log(`Đã chọn File Gốc: ${targetFile.name} (${targetFile.size} bytes)`);
+        checkReady();
+    });
+
+    // Hàm tìm vị trí của chuỗi trong mảng bytes
+    function findAllStrings(bytes, searchString) {
+        const searchBytes = new TextEncoder().encode(searchString);
+        const indices = [];
+        for (let i = 0; i <= bytes.length - searchBytes.length; i++) {
+            let match = true;
+            for (let j = 0; j < searchBytes.length; j++) {
+                if (bytes[i + j] !== searchBytes[j]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) indices.push(i);
+        }
+        return indices;
+    }
+
+    async function processFiles() {
+        if (!sampleFile || !targetFile) return;
+        btnPatch.disabled = true;
+        logBox.innerHTML = "> Bắt đầu quá trình Patch...";
+        
+        try {
+            const sampleBuffer = await sampleFile.arrayBuffer();
+            const sampleBytes = new Uint8Array(sampleBuffer);
+
+            const targetBuffer = await targetFile.arrayBuffer();
+            const targetBytes = new Uint8Array(targetBuffer);
+
+            log("Đang dò tìm dữ liệu 'Finger' trong file mẫu...");
+            
+            // Tìm tất cả các vị trí có chữ "Finger"
+            const fingerPositions = findAllStrings(sampleBytes, "Finger");
+            
+            if (fingerPositions.length === 0) {
+                log("[-] Không tìm thấy chữ 'Finger' trong file mẫu!");
+                btnPatch.disabled = false;
+                return;
+            }
+
+            log(`[+] Tìm thấy ${fingerPositions.length} vị trí 'Finger' trong file mẫu.`);
+            log("Đang tiến hành đè 100 bytes xung quanh sang file gốc...");
+
+            let patchedCount = 0;
+
+            // Duyệt qua từng vị trí tìm thấy trong file mẫu
+            for (let pos of fingerPositions) {
+                // Tính toán vị trí bắt đầu lấy (lùi 50 bytes) và kết thúc (tiến 50 bytes)
+                let start = pos - 50;
+                let end = pos + 50;
+
+                // Đảm bảo không lố viền file mẫu
+                if (start < 0) start = 0;
+                if (end > sampleBytes.length) end = sampleBytes.length;
+
+                const lengthToCopy = end - start;
+
+                // Tìm vị trí tương ứng của chữ "Finger" trong file gốc
+                // (Giả định file gốc có cấu trúc tương tự, tìm chữ Finger)
+                const targetPos = targetBytes.indexOf(sampleBytes[pos]); 
+                // Vì indexOf 1 byte không chính xác, ta dùng cách tìm chữ Finger trong file gốc
+                
+                // Lấy chính xác chữ Finger từ file mẫu (khoảng 10 bytes)
+                const fingerStrBytes = sampleBytes.slice(pos, pos + 6); 
+                
+                // Tìm chữ Finger này trong file gốc
+                let targetSearchIdx = -1;
+                for(let i = 0; i <= targetBytes.length - 6; i++){
+                    let match = true;
+                    for(let j=0; j<6; j++){
+                        if(targetBytes[i+j] !== fingerStrBytes[j]) { match = false; break;}
+                    }
+                    if(match) { targetSearchIdx = i; break; }
+                }
+
+                if (targetSearchIdx !== -1) {
+                    let targetStart = targetSearchIdx - 50;
+                    if (targetStart < 0) targetStart = 0;
+
+                    // Copy đè dữ liệu từ file mẫu sang file gốc
+                    for (let i = 0; i < lengthToCopy; i++) {
+                        if (targetStart + i < targetBytes.length) {
+                            targetBytes[targetStart + i] = sampleBytes[start + i];
+                        }
+                    }
+                    patchedCount++;
+                }
+            }
+
+            log(`[+] Đã ghi đè dữ liệu của ${patchedCount} vị trí Finger.`);
+            log(`[+] Đang đóng gói file...`);
+
+            // Tạo file mới và tải xuống (Giữ nguyên tên file gốc)
+            const patchedBlob = new Blob([targetBytes], { type: 'application/octet-stream' });
+            const downloadUrl = URL.createObjectURL(patchedBlob);
+            
+            const a = document.createElement('a');
+            a.href = downloadUrl;
+            a.download = targetFile.name; // Giữ nguyên tên file
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(downloadUrl);
+            
+            log(`[+] HOÀN TẤT! File đã được tải xuống.`);
+            
+        } catch (err) {
+            log(`[-] LỖI: ${err.message}`);
+        }
+        
+        btnPatch.disabled = false;
+    }
+</script>
+
+</body>
+</html>
